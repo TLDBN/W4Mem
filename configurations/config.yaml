@@ -1,0 +1,96 @@
+name: w4mem_minecraft
+task: train # train | infer
+seed: 42
+num_nodes: 1
+
+hydra:
+  run:
+    dir: outputs/${name}
+
+checkpoints:
+  oasis: checkpoints/oasis500m.safetensors # DiT initialization for training
+  vae: checkpoints/vit-l-20.safetensors
+  w4mem: checkpoints/w4mem_minecraft.safetensors # DiT weights for inference; a training .ckpt also works
+
+dataset:
+  root: data/minecraft
+  latent_root: ${dataset.root}/vae_features
+  test_clips: assets/minecraft_test_300.txt
+  frame_offset: 100 # leading frames of every clip that are never used
+  history_frames: 100 # training anchors come from these frames before the target window
+  n_frames: ${model.window}
+  train_frames: 1300 # training windows stay within these frames after the offset
+  eval_frames: 1100 # context_frames observed + 500 generated
+  num_workers: 4
+
+memory:
+  anchor: 2
+  complementary: 4
+  revisit: 2
+  dropout: 0.1 # training probability of replacing all memory by random history frames
+  local_exclusion: 8
+  revisit_fov_threshold: 0.6
+  revisit_min_coverage: 0.1
+  revisit_preselect_topk: 32
+  plucker_moment_radius: 30.0
+  complementary_overlap_threshold: 0.3
+  complementary_min_pose_novelty: 0.1
+  complementary_shortlist: 16
+  image_hw: ${model.image_hw}
+  vertical_fov: ${model.vertical_fov}
+
+model:
+  image_hw: [360, 640]
+  vertical_fov: 70.0
+  context_frames: 600
+  window: 8
+  timesteps: 1000
+  sampling_timesteps: 20
+  stabilization_level: 15
+  clip_noise: 20.0
+  snr_clip: 5.0
+  cum_snr_decay: 0.96
+  noise_route:
+    anchor: high
+    complementary: low
+    revisit: all
+  dmc:
+    stable_probability: 0.25
+    structured:
+      blur_sigma: 11.21484375
+      channel_gain: 1.6822265625
+      channel_bias: 2.8037109375
+      translation_px: 16.822265625
+      rotation_degrees: 33.64453125
+      scale: 0.44859375
+      patch_area: 1.0
+
+optim:
+  lr: 8.0e-5 # memory modules
+  dit_lr: 2.0e-5
+  dit_start_step: 10000
+  warmup_steps: 500
+  weight_decay: 2.0e-3
+  betas: [0.9, 0.99]
+  gradient_clip_val: 1.0
+
+training:
+  batch_size: 16 # per GPU
+  max_steps: 200000
+  updown_start_step: 40000
+  precision: 16-mixed
+  checkpoint_every: 2000
+  keep_checkpoints: 5
+  val_every: 2000
+  val_batches: 1
+
+test:
+  batch_size: 1
+  num_workers: 2
+  precision: 16-mixed
+  limit_batches: null
+
+wandb:
+  mode: online # online | offline | disabled
+  project: w4mem
+  entity: null
